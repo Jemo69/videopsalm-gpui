@@ -167,6 +167,14 @@ impl DocField {
     }
 
     /// Current document text (used by the Chords tab detector and tests).
+    /// The empty-state hint. The default names lyrics because the editor was
+    /// built for a song; a caller that reuses the document for other prose (the
+    /// live-notes notepad) says so here.
+    pub fn set_placeholder(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.placeholder = text.to_string().into();
+        cx.notify();
+    }
+
     pub fn text(&self) -> String {
         self.content.to_string()
     }
