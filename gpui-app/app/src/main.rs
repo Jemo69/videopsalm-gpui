@@ -727,6 +727,13 @@ pub(crate) struct Root {
     bible_xml_field: gpui::Entity<TextField>,
     pub(crate) native_path_field: gpui::Entity<TextField>,
     clock_field: gpui::Entity<TextField>,
+    /// The notepad whose text is mirrored to the streaming page. Multi-line on
+    /// purpose: a note is typed in paragraphs, so this is a `DocField` like the
+    /// lyrics editor rather than a one-line `TextField`.
+    notes_doc: gpui::Entity<DocField>,
+    /// The loopback page server for streaming software. `Err` keeps the reason
+    /// so the panel can say why there is no URL instead of silently omitting it.
+    live_notes: Result<vp_core::live_notes::LiveNotes, String>,
     pub(crate) search_scope: SearchScope,
     pub(crate) show_scope_grid: bool,
 
@@ -1293,6 +1300,16 @@ impl Root {
         });
         let pptx_field = cx.new(|cx| TextField::new("slides.pptx path...", cx));
         let bible_xml_field = cx.new(|cx| TextField::new("bible.xml path...", cx));
+        // Live notes: an empty multi-line notepad mirrored to a loopback page.
+        let notes_doc = cx.new(|cx| {
+            let mut d = DocField::new(cx);
+            d.set_placeholder("Notes shown on the stream page…", cx);
+            d
+        });
+        // Started once at boot on a fixed port so a browser source saved in
+        // OBS or vMix keeps pointing at the same URL across restarts.
+        let live_notes = vp_core::live_notes::LiveNotes::start(vp_core::live_notes::DEFAULT_PORT)
+            .map_err(|e| format!("cannot listen on 127.0.0.1: {e}"));
         let native_path_field =
             cx.new(|cx| TextField::new("VideoPsalm folder or .vpagd path...", cx));
         let clock_field = cx.new(|cx| TextField::new("300", cx));
@@ -1478,6 +1495,8 @@ impl Root {
             bible_xml_field: bible_xml_field.clone(),
             native_path_field: native_path_field.clone(),
             clock_field: clock_field.clone(),
+            notes_doc: notes_doc.clone(),
+            live_notes,
             search_scope: SearchScope::default(),
             show_scope_grid: false,
             _subs: Vec::new(),
@@ -1636,6 +1655,23 @@ impl Root {
 
         // B-32 gallery search boxes filter as you type (RESEARCH §8).
         media_gallery::wire_gallery_fields(&mut this, cx);
+        // Live notes: every keystroke in the notepad is published to the page,
+        // so the stream never lags behind the screen the operator is reading.
+        {
+            let notes = this.notes_doc.clone();
+            this._subs.push(cx.subscribe(
+                &notes,
+                |this: &mut Root, emitter, ev: &DocChanged, cx| {
+                    if emitter != this.notes_doc {
+                        return;
+                    }
+                    if let Ok(server) = &this.live_notes {
+                        server.set_text(&ev.text);
+                    }
+                    cx.notify();
+                },
+            ));
+        }
         // Font dropdown filter box (WI-029): same live-filter pattern.
         {
             use crate::text_field::Changed;
@@ -6269,6 +6305,15 @@ fn window_covers_monitor(window: &gpui::Window) -> bool {
                 cx.notify();
             }
             PresKey::FocusSlides => self.ui_go(focus_slides_target(self.mode), cx),
+            PresKey::FocusNotes => {
+                // Show the Message ribbon first: focusing a field that is not
+                // rendered does nothing visible, the same trap Alt+S/Alt+B
+                // hit before they switched their pane.
+                self.ribbon = RibbonTab::Message;
+                let h = self.notes_doc.read(cx).focus_handle(cx);
+                window.focus(&h);
+                cx.notify();
+            }
             PresKey::PptxNext => self.pptx_advance(cx),
             PresKey::RangeExtendEnd => self.adjust_range(cx, 0),
             PresKey::RangeShrinkEnd => self.adjust_range(cx, 1),
@@ -8312,6 +8357,23 @@ impl Root {
                 ),
             ],
         );
+        // Live notes: the notepad, mirrored to a loopback page a browser
+        // source in OBS, vMix or anything else can point at (vp-core
+        // live_notes). The URL is shown, not hidden behind a menu — it is the
+        // whole interface between this window and the streaming tool.
+        let notes_url = match &self.live_notes {
+            Ok(server) => format!("browser source: {}", server.url()),
+            Err(e) => format!("live notes off — {e}"),
+        };
+        let notes_group = group(
+            ui,
+            "Live notes (stream)",
+            vec![
+                label(ui, &notes_url, 12.),
+                div().w(px(320.)).h(px(96.)).child(self.notes_doc.clone()),
+                label(ui, "?bg=black · ?region=left75 | bottom75", 11.),
+            ],
+        );
         div()
             .flex()
             .flex_row()
@@ -8325,6 +8387,7 @@ impl Root {
             .child(countdown_group)
             .child(stage_group)
             .child(display_group)
+            .child(notes_group)
     }
 
     /// Settings as a modal popup (not an inline ribbon strip): rarely-changed
@@ -13281,6 +13344,8 @@ impl Root {
         } else {
             self.t("alert_show")
         };
+        // Resolved before the section so the label borrows a local, not a
+        // temporary built inside the `match`.
         section(
             ui,
             &format!(

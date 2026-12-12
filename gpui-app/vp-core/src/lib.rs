@@ -19,6 +19,7 @@ pub mod chord_transpose;
 pub mod geometry;
 pub mod i18n;
 pub mod library;
+pub mod live_notes;
 pub mod media;
 pub mod native_agenda;
 pub mod native_archive;

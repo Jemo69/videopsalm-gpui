@@ -500,6 +500,12 @@ pub enum PresKey {
     FocusBibles,
     /// Focus the slide panel (F6).
     FocusSlides,
+    /// Switch to the Message ribbon and focus the live-notes notepad (Alt+N).
+    ///
+    /// The notepad is the one control whose text leaves the app — it feeds the
+    /// browser source in OBS, vMix or anything else pointed at the page — so it
+    /// gets a hotkey rather than living only behind a tab click.
+    FocusNotes,
     /// Collapse / restore the ribbon (Ctrl+F1).
     ///
     /// show-or-hide-the-toolbar (RESEARCH-weebly §8.4): *"Use `Ctl+F1` to
@@ -677,6 +683,7 @@ pub fn route_pres_key(keystroke: &str) -> Option<PresKey> {
         "-" => Some(PresKey::PeekItemPrev),
         "f5" => Some(PresKey::StartPres),
         "f6" => Some(PresKey::FocusSlides),
+        "alt-n" => Some(PresKey::FocusNotes),
         "ctrl-s" => Some(PresKey::Save),
         "alt-s" => Some(PresKey::FocusSongs),
         "alt-b" => Some(PresKey::FocusBibles),
@@ -772,6 +779,7 @@ pub fn shortcut_help() -> Vec<(&'static str, &'static str)> {
         ),
         ("X", "next PowerPoint slide"),
         ("F6", "focus the slide panel"),
+        ("Alt+N", "focus the live notes notepad (the streaming page)"),
         // Save is per-document: the song in the editor, otherwise the agenda.
         (
             "Ctrl+S",
